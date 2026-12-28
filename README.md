@@ -1,52 +1,45 @@
 # My package template
 
-This is my personal npm package template. It uses the latest and greatest tools while keeping things simple.
+My personal npm package template. TypeScript in, ESM out, checked and tested with Bun, and published to npm from GitHub Actions without tokens.
 
-Here's what's included:
+To start a package with it, follow [the setup](#set-up-a-new-package).
 
-- [Bun](https://bun.sh/): fast package manager and task runner.
-- [TypeScript](https://www.typescriptlang.org/): typed JavaScript.
-- Plain `tsc`: ESM-only package compilation.
-- [Changesets](https://github.com/changesets/changesets): versioning, changelogs and releases.
-  - Includes a GitHub Action that automates changelogs and releases.
-- [Oxlint](https://oxc.rs/docs/guide/usage/linter): type-aware linting.
-- [Oxfmt](https://oxc.rs/docs/guide/usage/formatter): code formatting.
-- Bug and feature request forms for GitHub issues.
-- Automatic pull request CI checks: types, format, and linting.
+## What's included
 
-## Usage
+- [Bun](https://bun.com) for almost everything: installing, testing, type checking, linting (with type-aware rules) and formatting.
+- `tsc` for the build, which writes plain ESM, types and source maps to `dist`.
+- [Changesets](https://changesets.dev) for versions, changelogs and releases.
+- CI for pull requests: `check-format`, `check-types`, `lint` and `test`. The last one also packs the package and checks the result with [publint](https://publint.dev) and [Are the Types Wrong?](https://arethetypeswrong.github.io), then installs it in an empty project and imports it in Node.js.
+- Publishing with [trusted publishing](https://docs.npmjs.com/trusted-publishers) and provenance, only from `main`.
+- Forms for bug reports and feature requests.
 
-The easiest way to use this template is by using `bun create`:
-
-```
-bun create DaniGuardiola/package-template my-package
-```
-
-You can also use the "Use this template" button on GitHub.
-
-## GitHub setup recipe
-
-Most repository setup can be automated with the GitHub CLI. This recipe creates a repository from the template, configures the repository settings from the recommendations below, and applies branch protection to `main`.
-
-Prerequisites:
-
-- Install and authenticate [`gh`](https://cli.github.com/).
-- Authenticate with a token that can create repositories and update repository administration settings.
+## Commands
 
 ```sh
-OWNER="your-github-user-or-org"
-REPO="my-package"
-DESCRIPTION="My package description"
+bun check             # check types
+bun lint              # lint, add --fix to fix
+bun fmt               # format
+bun test              # run the tests
+bun run build         # build to dist
+bun run check:package # build, pack, and check what would be published
+bun changeset         # describe a change for the next release
+```
 
-gh repo create "$OWNER/$REPO" \
-  --template DaniGuardiola/package-template \
-  --public \
-  --clone \
-  --description "$DESCRIPTION"
+## Set up a new package
 
-cd "$REPO"
+You need the [GitHub CLI](https://cli.github.com), logged in, and npm 11.15 or later.
 
-gh repo edit "$OWNER/$REPO" \
+### 1. Create the repository
+
+This creates it from the template and applies the settings I use: squash merges only, auto-merge, a protected `main` that only admins can merge to, and an `npm` environment that only `main` can use.
+
+```sh
+REPO="your-github-user/my-package"
+
+gh repo create "$REPO" --template DaniGuardiola/package-template --public --clone
+cd "$(basename "$REPO")"
+
+gh repo edit "$REPO" \
   --allow-update-branch \
   --delete-branch-on-merge \
   --enable-auto-merge \
@@ -55,116 +48,63 @@ gh repo edit "$OWNER/$REPO" \
   --enable-squash-merge \
   --squash-merge-commit-message pr-title
 
-gh api \
-  --method PUT \
-  "repos/$OWNER/$REPO/branches/main/protection" \
-  --input - <<'JSON'
+# Protect main
+gh api --method PUT "repos/$REPO/branches/main/protection" --input - <<'JSON'
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["check-format", "check-types", "lint"]
+    "contexts": ["check-format", "check-types", "lint", "test"]
   },
-  "enforce_admins": false,
   "required_pull_request_reviews": {
-    "dismiss_stale_reviews": false,
-    "require_code_owner_reviews": false,
     "required_approving_review_count": 1,
     "require_last_push_approval": true
   },
+  "enforce_admins": false,
   "restrictions": null,
-  "required_conversation_resolution": false,
-  "required_linear_history": false,
-  "allow_force_pushes": false,
-  "allow_deletions": false,
-  "block_creations": false,
   "lock_branch": true,
   "allow_fork_syncing": true
 }
 JSON
 
-gh api \
-  --method PUT \
-  "repos/$OWNER/$REPO/actions/permissions/workflow" \
-  -F default_workflow_permissions=write \
+# Let Changesets open the release pull request
+gh api --method PUT "repos/$REPO/actions/permissions/workflow" \
+  -f default_workflow_permissions=read \
   -F can_approve_pull_request_reviews=true
+
+# Only publish from main
+gh api --method PUT "repos/$REPO/environments/npm" \
+  -F "deployment_branch_policy[protected_branches]=false" \
+  -F "deployment_branch_policy[custom_branch_policies]=true"
+gh api --method POST "repos/$REPO/environments/npm/deployment-branch-policies" -f name=main
 ```
 
-Then update package metadata, the license, changelog heading, and README content before publishing.
+### 2. Make it yours
 
-Once initialized, make sure to follow these steps:
+- In `package.json`, change `name`, `description`, `keywords`, `author`, `homepage`, `bugs` and `repository`. npm only accepts releases from the GitHub repository in `repository.url`, so it has to match exactly.
+- Change the name and year in `LICENSE`.
+- Replace the code, the tests and this README.
 
-- [ ] Update the name, description and author in the `package.json` file.
-- [ ] Update the heading of the `CHANGELOG.md` file.
-- [ ] Replace the author in the `LICENSE` file.
-- [ ] Replace this README's content with your own.
-- [ ] Publish to GitHub.
-- [ ] Publish the initial version to npm from your local machine.
+### 3. Publish the first version
 
-  npm trusted publishing requires the package to exist before it can be connected to a GitHub workflow.
+npm can only trust a workflow for a package that exists, so the first version goes out from your machine. Remove `"private": true` from `package.json`, and then:
 
-  ```sh
-  bun run build
-  npm publish
-  ```
+```sh
+npm login
+npm publish --access public
+npm trust github --file publish.yml --env npm --allow-publish
+```
 
-  Complete the normal npm two-factor authentication prompt when asked.
+The last command lets `publish.yml` publish from now on. Commit and push after that, not before, or the workflow will try to publish and fail.
 
-- [ ] Authorize GitHub Actions to publish on npm.
+**Release a second version within 2 days.** npm drops a trusted publisher that isn't used by then. If that happens, remove it with `npm trust revoke` (`npm trust list` shows its ID) and add it again.
 
-  This is the npm-side permission grant. It lets this repository's `publish.yml` workflow publish with GitHub OIDC instead of a long-lived npm token.
-  1. Go to the package page on npm.
-  2. Open package settings.
-  3. Open "Trusted publishers".
-  4. Add a trusted publisher with provider "GitHub Actions".
-  5. Set owner to your GitHub user or organization.
-  6. Set repository to your repository name.
-  7. Set workflow filename to `publish.yml`.
-  8. Leave environment empty unless the workflow uses a GitHub environment.
-
-- [ ] Enable the right permissions for the `GITHUB_TOKEN` secret:
-
-  This is required for Changesets to create and update pull requests for versioning from the `publish.yml` workflow.
-  1. In your GitHub repository, go to Settings > Actions > General.
-  2. Scroll down to "Workflow permissions".
-  3. Select the "Read and write permissions".
-  4. Enable "Allow GitHub Actions to create and approve pull requests".
-
-- [ ] Create a great package and publish it to npm! 🚀
+Once that works, go to the package's settings on npmjs.com and, in "Publishing access", choose "Require two-factor authentication and disallow tokens".
 
 ## Releases
 
-This template uses [Changesets](https://github.com/changesets/changesets) to manage releases. Check out their documentation to learn how to use it. The basic idea is:
-
-1. Make changes.
-2. Run `bun changeset` to create a new changeset.
-3. Commit and push the changeset (either directly to `main` or by merging a pull request).
-4. A PR titled "Version Packages" will be created (or updated) by the `publish.yml` workflow.
-5. Merge the PR when you're ready to publish a new version.
-6. The `publish.yml` workflow will publish the new version to npm.
-
-## Recommendations
-
-This is a list of settings and other things that I usually do in my packages. They are not mandatory though!
-
-- General settings
-  - [ ] Enable "Always suggest updating pull request branches".
-  - [ ] Enable "Allow auto-merge".
-  - [ ] Enable "Automatically delete head branches".
-  - [ ] From "Allow merge commits/squash merging/rebase merging" leave only "Allow squash merging" enabled.
-  - [ ] In the same setting, select "Default to pull request title".
-
-- Main branch protection
-
-  In your GitHub repository, go to Settings > Branches and click "Add rule".
-  - [ ] In "Branch name pattern", type "main".
-  - [ ] Enable "Require a pull request before merging".
-  - [ ] Enable "Require approvals".
-  - [ ] Enable "Require approval of the most recent reviewable push".
-  - [ ] Enable "Require status checks to pass before merging".
-  - [ ] Enable "Require branches to be up to date before merging".
-  - [ ] Add the following status checks as required: `check-format`, `check-types`, `lint`.
-
-  Finally, click "Create".
+1. Run `bun changeset` and commit the file it creates with your change.
+2. When it lands on `main`, a pull request called "Version Packages" appears, or gets updated. Its checks wait until you click "Approve workflows to run".
+3. Merge it to publish the new version to npm, with a git tag and a GitHub release.
 
 ## Contributing
 
