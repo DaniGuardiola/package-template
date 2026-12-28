@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "check:package": "bun run build && publint --strict && attw --pack . --profile esm-only && node -e \"import('$npm_package_name')\"",
+    "check:package": "scripts/check-package.sh",
     "prepack": "bun run build"
   },
   "devDependencies": {
