@@ -98,7 +98,13 @@ The last command lets `publish.yml` publish from now on. Commit and push after t
 
 **Release a second version within 2 days.** npm drops a trusted publisher that isn't used by then. If that happens, remove it with `npm trust revoke` (`npm trust list` shows its ID) and add it again.
 
-Once that works, go to the package's settings on npmjs.com and, in "Publishing access", choose "Require two-factor authentication and disallow tokens".
+Once the second version is out, block publishing with tokens. The workflow doesn't use one, so it keeps working:
+
+```sh
+npm access set mfa=publish
+```
+
+It's the same as choosing "Require two-factor authentication and disallow bypass 2fa tokens" in the package's settings on npmjs.com.
 
 ## Releases
 
